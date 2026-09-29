@@ -1,106 +1,99 @@
-# Ultra-Minimal Keyboard/Mouse Switcher
+# LAN KVM - 2 Devices (Ultra-Minimal Keyboard/Mouse Switcher)
 
-Zero-overhead keyboard/mouse sharing between two Windows PCs.
+Zero-overhead, low-latency keyboard and mouse sharing between two Windows machines over local network (LAN / Wi-Fi).
 
-## Key Features
+[+] Forked from [sirbardo/lean_keyboard_mouse_sharing](https://github.com/sirbardo/lean_keyboard_mouse_sharing) with native PowerShell Code Signing deployment scripts for zero-dependency Windows UIAccess installation.
 
-- **ZERO overhead when not in use** - Only hotkey monitoring runs
-- **Ultra-low latency** - Direct UDP packets, no buffering
-- **Clipboard sync** - Text and images synced automatically on toggle (up to 1GB)
-- **Multi-monitor support** - Per-monitor DPI-aware, works across any monitor layout
-- **UIAccess enabled** - Mouse works even through UAC elevation prompts
-- **Minimal dependencies** - Pure Win32 API, no external libraries
-- **Configurable hotkey** - Default ALT+1, configurable via CLI or config file
+---
 
-## Architecture
+## Technical Specifications & Architecture
 
-When inactive (99% of the time):
-- NO hooks installed (apart from the hotkey's)
-- NO Raw Input registration
-- NO capture/clipboard worker threads
-- NO network activity
-- NO polling loops
-- Essentially zero CPU/memory usage
+| Component | Specification / Behavior |
+|---|---|
+| Input Transport | UDP Port `7777` (direct packets, zero-buffering) |
+| Clipboard Sync | TCP Port `7778` (short-lived on toggle boundary, text & image support up to 1GB) |
+| Mouse Capture | Raw Input API (source) + Absolute coordinates injection (receiver) |
+| Keyboard Capture | Low-level Keyboard Hook (`WH_KEYBOARD_LL`) |
+| UAC Handling | UIAccess enabled (`uiAccess="true"` in manifest) |
+| Idle Resource Usage | ~0% CPU, < 1 MB RAM, no active polling or background capture threads |
+| Default Toggle Hotkey | `ALT + 1` |
 
-When active (after pressing hotkey):
-- Low-level hook captures keyboard input
-- Raw Input API captures mouse movement/buttons/wheel
-- Low-level mouse hook only blocks local mouse input
-- Direct UDP transmission to target PC
-- Input is blocked on source PC
-- Clipboard is synced via short-lived TCP only at toggle boundaries
+```
+[ Primary PC (Sender) ]                  [ Target PC / Laptop (Receiver) ]
+    │                                                    │
+    ├── Raw Input & Keyboard Capture                     │
+    ├── [UDP : 7777] Input Stream  ────────────────────> ├── Input Injection (SendInput)
+    └── [TCP : 7778] Clipboard Data <──────────────────> └── Clipboard Sync On Toggle
+```
 
-## Building
+---
 
-Requires MinGW with `gcc` and `windres` on PATH.
+## Quick Setup Guide / Hướng Dẫn Cài Đặt
 
-```batch
+### 1. On Target Machine / Laptop (Receiver)
+
+The receiver application runs windowless in the background and requires UIAccess to interact with elevated UAC dialogs.
+
+1. Copy `receiver.exe`, `setup_receiver.ps1`, and `cai_dat_receiver.bat` to the target laptop.
+2. Right-click **`cai_dat_receiver.bat`** and select **Run as Administrator**.
+3. The script automatically:
+   - Generates a local self-signed Code Signing Certificate using native PowerShell (`New-SelfSignedCertificate`).
+   - Trusts the certificate into `LocalMachine\Root` and `LocalMachine\TrustedPublisher`.
+   - Digitally signs `receiver.exe` using `Set-AuthenticodeSignature` (bypassing the need for Windows SDK / `signtool.exe` and eliminating the `A referral was returned from the server` error).
+   - Deploys `receiver.exe` into `C:\Program Files\KMReceiver\`.
+   - Registers a startup shortcut in `shell:startup` for automatic execution on boot.
+
+### 2. On Main PC (Sender)
+
+1. Find the target laptop's local IPv4 address (run `ipconfig` on the laptop, e.g. `192.168.1.50`).
+2. Run **`start_sender.bat`** and enter the target IP, or run directly from terminal:
+   ```cmd
+   sender.exe 192.168.1.50
+   ```
+3. Custom hotkey configuration options:
+   ```cmd
+   sender.exe 192.168.1.50 --hotkey=ALT+2
+   sender.exe 192.168.1.50 --hotkey=CTRL+SHIFT+K
+   ```
+   Or define `sender.cfg` in the same directory:
+   ```ini
+   HOTKEY=ALT+1
+   ```
+
+---
+
+## Usage & Controls
+
+- **`ALT + 1`** (Default): Toggle mouse and keyboard control between PC and Laptop.
+- **Clipboard**: Automatically synchronized across toggle boundaries:
+  - Entering target PC: Sender clipboard pushed to receiver.
+  - Returning to primary PC: Receiver clipboard fetched back to sender.
+
+---
+
+## Firewall Requirements
+
+Ensure Windows Firewall permits traffic on both devices:
+- **UDP Port `7777`**: Inbound/Outbound for input packet streaming.
+- **TCP Port `7778`**: Inbound on receiver for clipboard synchronization.
+
+---
+
+## Building from Source
+
+Requires MinGW-w64 with `gcc` and `windres` added to PATH:
+
+```cmd
 build.bat
 ```
 
-Creates:
-- `sender.exe` - Run on gaming PC
-- `receiver.exe` - Run on streaming PC (windowless)
+Generated binaries:
+- `sender.exe`: Controller binary for primary PC.
+- `receiver.exe`: Client binary for target PC.
 
-## Usage
-
-**On Streaming PC:**
-```
-receiver.exe
-```
-The receiver runs silently with no console window.
-
-**On Gaming PC:**
-```
-sender.exe 192.168.1.100
-sender.exe 192.168.1.100 --hotkey=ALT+2
-sender.exe 192.168.1.100 --hotkey=CTRL+SHIFT+K
-```
-(Replace with actual IP of streaming PC)
-
-Clipboard sync runs only at toggle boundaries: sender clipboard is pushed when capture turns on, and receiver clipboard is pulled back when capture turns off. There is no clipboard monitor, persistent TCP socket, or clipboard/network activity while idle.
-
-You can also set the hotkey in a `sender.cfg` file next to the exe:
-```
-HOTKEY=ALT+1
-```
-
-## Controls
-
-- **ALT+1** (default) - Toggle control between PCs
-- `--hotkey=ALT+C` - Example custom toggle hotkey
-
-## Network
-
-- Port 7777 (UDP) - keyboard/mouse input
-- Port 7778 (TCP) - boundary clipboard sync
-- Ensure Windows Firewall allows both ports
-- Both PCs must be on same network
-
-## Deployment (receiver)
-
-For the receiver to work through UAC prompts, it needs UIAccess which requires:
-1. The embedded manifest (`receiver.manifest`) with `uiAccess="true"`
-2. The exe to be Authenticode-signed (self-signed works)
-3. Installed in a trusted location (e.g. `C:\Program Files\KMReceiver\`)
-
-The included `deploy_receiver.ps1` automates this: creates a self-signed cert, signs the exe, copies to Program Files, and sets up a startup shortcut.
-
-## Performance
-
-- In idle state: ~0% CPU, <1MB RAM (0.7MB when I tested it)
-- When active: <1% CPU for input capture/transmission
-- Network: ~10KB/s during active mouse movement
-- Latency: <1ms on local network
-
-## Notes
-
-This program does NOT encrypt the content of the packets. This means that if you use this inside an unsafe network, this functionally becomes a keylogger that can be potentially sniffed by a malicious attacker on the network. Use at your own risk, if you understand what this does and who it's for.
+---
 
 ## License
 
 This project is licensed under the [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0/).
-
-You may use, modify, and share this code for personal or educational
-(non-commercial) purposes.
-Commercial use of any kind requires my explicit permission.
+For personal and educational use.
