@@ -1,16 +1,12 @@
 @echo off
 setlocal
-:: Start KM Sender pointing to Laptop IP
-set "TARGET_IP=%~1"
-if "%TARGET_IP%"=="" (
-    set /p TARGET_IP="Enter Laptop IP Address: "
+cd /d "%~dp0"
+
+:: Neu co truyen tham so IP truc tiep tu command line
+if not "%~1"=="" (
+    start "" "%~dp0sender.exe" %*
+    exit /b 0
 )
 
-if "%TARGET_IP%"=="" (
-    echo [!] IP address cannot be empty.
-    pause
-    exit /b 1
-)
-
-echo [*] Starting sender to %TARGET_IP% (Default toggle hotkey: ALT + 1)...
-start "" "%~dp0sender.exe" %TARGET_IP% %*
+:: Khoi chay giao dien quan ly profile & auto-start
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0sender_manager.ps1"

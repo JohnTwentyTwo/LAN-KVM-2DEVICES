@@ -417,6 +417,8 @@ static bool ParseHotkey(const std::wstring& hotkeyStr, HotkeyConfig& config)
     return true;
 }
 
+static std::wstring g_configDefaultIp;
+
 static void ReadConfigFile(HotkeyConfig& config)
 {
     std::wifstream file(L"sender.cfg");
@@ -430,7 +432,6 @@ static void ReadConfigFile(HotkeyConfig& config)
         if (line.empty() || line[0] == L'#' || line[0] == L';')
             continue;
 
-        // look for HOTKEY=value
         size_t eqPos = line.find(L'=');
         if (eqPos != std::wstring::npos)
         {
@@ -451,7 +452,11 @@ static void ReadConfigFile(HotkeyConfig& config)
                 {
                     std::wcout << L"Config file: Using hotkey " << config.description << L"\n";
                 }
-                break;
+            }
+            else if (key == L"DEFAULT_IP" || key == L"TARGET_IP" || key == L"IP")
+            {
+                g_configDefaultIp = value;
+                std::wcout << L"Config file: Default target IP " << g_configDefaultIp << L"\n";
             }
         }
     }
@@ -798,20 +803,31 @@ static LRESULT CALLBACK HiddenWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
 // ------------------------- entry --------------------------
 int wmain(int argc, wchar_t *argv[])
 {
-    if (argc < 2)
+    // read config file for default hotkey and default IP
+    ReadConfigFile(g_hotkey);
+
+    std::wstring targetIpStr;
+    if (argc >= 2 && argv[1][0] != L'-')
+    {
+        targetIpStr = argv[1];
+    }
+    else if (!g_configDefaultIp.empty())
+    {
+        targetIpStr = g_configDefaultIp;
+    }
+    else
     {
         std::wcout << L"usage: sender.exe <receiver_ip> [--hotkey=ALT+1]\n"
+                      L"       sender.exe (uses DEFAULT_IP in sender.cfg)\n"
                       L"example: sender.exe 192.168.1.100\n"
                       L"         sender.exe 192.168.1.100 --hotkey=ALT+2\n"
                       L"         sender.exe 192.168.1.100 --hotkey=CTRL+SHIFT+K\n";
         return 1;
     }
 
-    // read config file for default hotkey
-    ReadConfigFile(g_hotkey);
-
-    // parse CLI arguments for hotkey override
-    for (int i = 2; i < argc; i++)
+    // parse CLI arguments for hotkey override or flags
+    int argStart = (argc >= 2 && argv[1][0] != L'-') ? 2 : 1;
+    for (int i = argStart; i < argc; i++)
     {
         std::wstring arg = argv[i];
         if (arg.find(L"--hotkey=") == 0)
@@ -849,7 +865,7 @@ int wmain(int argc, wchar_t *argv[])
     g_recvAddr.sin_port = htons(PORT);
     {
         char hostA[256];
-        WideCharToMultiByte(CP_UTF8, 0, argv[1], -1, hostA, sizeof(hostA), nullptr, nullptr);
+        WideCharToMultiByte(CP_UTF8, 0, targetIpStr.c_str(), -1, hostA, sizeof(hostA), nullptr, nullptr);
         g_targetHost = hostA;
         if (inet_pton(AF_INET, hostA, &g_recvAddr.sin_addr) == 1)
         {
@@ -895,7 +911,7 @@ int wmain(int argc, wchar_t *argv[])
         return 1;
     }
 
-    std::wcout << L"sender running → target " << argv[1] << L":" << PORT << L"\n";
+    std::wcout << L"sender running → target " << targetIpStr << L":" << PORT << L"\n";
     std::wcout << L"press " << g_hotkey.description << L" to toggle capture (blocks local input when ON)\n";
 
     // message loop

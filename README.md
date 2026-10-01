@@ -2,7 +2,10 @@
 
 Zero-overhead, low-latency keyboard and mouse sharing between two Windows machines over local network (LAN / Wi-Fi).
 
-[+] Forked from [sirbardo/lean_keyboard_mouse_sharing](https://github.com/sirbardo/lean_keyboard_mouse_sharing) with native PowerShell Code Signing deployment scripts for zero-dependency Windows UIAccess installation.
+[+] Forked from [sirbardo/lean_keyboard_mouse_sharing](https://github.com/sirbardo/lean_keyboard_mouse_sharing) with:
+- Native PowerShell Code Signing deployment scripts for zero-dependency Windows UIAccess installation.
+- Profile Manager for storing and switching between connected device IPs.
+- Windows Startup integration (Auto-Start on boot) for both Sender and Receiver.
 
 ---
 
@@ -30,7 +33,7 @@ Zero-overhead, low-latency keyboard and mouse sharing between two Windows machin
 
 ## Quick Setup Guide / Hướng Dẫn Cài Đặt
 
-### 1. On Target Machine / Laptop (Receiver)
+### 1. On Target Machine / Laptop (Receiver - Máy Nhận)
 
 The receiver application runs windowless in the background and requires UIAccess to interact with elevated UAC dialogs.
 
@@ -43,21 +46,30 @@ The receiver application runs windowless in the background and requires UIAccess
    - Deploys `receiver.exe` into `C:\Program Files\KMReceiver\`.
    - Registers a startup shortcut in `shell:startup` for automatic execution on boot.
 
-### 2. On Main PC (Sender)
+---
+
+### 2. On Main PC (Sender - Máy Điều Khiển)
 
 1. Find the target laptop's local IPv4 address (run `ipconfig` on the laptop, e.g. `192.168.1.50`).
-2. Run **`start_sender.bat`** and enter the target IP, or run directly from terminal:
+2. Run **`start_sender.bat`** for the interactive profile manager:
+   - **Press `[Enter]`**: Instantly connect to the default saved IP.
+   - **Select `[1-N]`**: Quick connect to any saved IP profile.
+   - **Press `[N]`**: Add a new device IP and save it to profile list.
+   - **Press `[A]`**: Toggle **Auto-Start on Windows boot** for Sender.
+   - **Press `[H]`**: Change the global toggle hotkey.
+3. Dedicated 1-click Auto-Start scripts:
+   - **`bat_sender_autostart.bat`**: Enable silent auto-start on Windows login.
+   - **`tat_sender_autostart.bat`**: Disable auto-start on Windows login.
+4. Or run directly via terminal / command line:
    ```cmd
    sender.exe 192.168.1.50
-   ```
-3. Custom hotkey configuration options:
-   ```cmd
    sender.exe 192.168.1.50 --hotkey=ALT+2
    sender.exe 192.168.1.50 --hotkey=CTRL+SHIFT+K
    ```
-   Or define `sender.cfg` in the same directory:
+   Or define `sender.cfg` / `sender_profiles.json` in the directory:
    ```ini
    HOTKEY=ALT+1
+   DEFAULT_IP=192.168.1.50
    ```
 
 ---
