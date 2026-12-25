@@ -1,4 +1,7 @@
 *.exe
+!km_peer.exe
 *.o
 sender_linux
 .claude
+peer.cfg
+sender_profiles.json

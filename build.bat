@@ -1,29 +1,29 @@
 @echo off
-echo Building Keyboard/Mouse Switcher...
+setlocal
+cd /d "%~dp0"
 
-gcc -O3 -static -o sender.exe sender.cpp -lws2_32 -municode -mwindows -lstdc++
-
+:: Tu dong bo sung MinGW64 vao PATH neu chua co
+where g++ >nul 2>&1
 if %ERRORLEVEL% NEQ 0 (
-    echo Failed to build sender.exe
+    if exist "C:\msys64\mingw64\bin\g++.exe" (
+        set "PATH=C:\msys64\mingw64\bin;%PATH%"
+    )
+)
+
+echo [*] Building KM Peer (Bidirectional + System Tray + UIAccess)...
+
+windres km_peer.rc km_peer_res.o
+if %ERRORLEVEL% NEQ 0 (
+    echo [!] Failed to compile km_peer.rc
     exit /b 1
 )
 
-windres receiver.rc receiver_res.o
+g++ -O3 -s -static -mwindows -municode -o km_peer.exe km_peer.cpp km_peer_res.o -lws2_32 -luser32 -lgdi32 -lshell32
 if %ERRORLEVEL% NEQ 0 (
-    echo Failed to compile receiver resources
+    echo [!] Failed to build km_peer.exe
     exit /b 1
 )
 
-gcc -O3 -static -mwindows -o receiver.exe receiver.cpp receiver_res.o -lws2_32 -luser32 -lstdc++
-if %ERRORLEVEL% NEQ 0 (
-    echo Failed to build receiver.exe
-    exit /b 1
-)
+del /f /q km_peer_res.o >nul 2>&1
 
-echo.
-echo Build successful!
-echo.
-echo Files created:
-echo   - sender.exe   (run on gaming PC)
-echo   - receiver.exe (run on streaming PC)
-echo.
+echo [v] Build successful: km_peer.exe

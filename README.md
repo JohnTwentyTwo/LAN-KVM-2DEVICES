@@ -1,111 +1,52 @@
-# LAN KVM - 2 Devices (Ultra-Minimal Keyboard/Mouse Switcher)
+# LAN KVM - 2 Devices (`KM Peer` Bidirectional)
 
-Zero-overhead, low-latency keyboard and mouse sharing between two Windows machines over local network (LAN / Wi-Fi).
+Ultra-minimal, low-latency **bidirectional** keyboard, mouse, and clipboard sharing between two Windows machines over Tailscale / LAN.
 
-[+] Forked from [sirbardo/lean_keyboard_mouse_sharing](https://github.com/sirbardo/lean_keyboard_mouse_sharing) with:
-- Native PowerShell Code Signing deployment scripts for zero-dependency Windows UIAccess installation.
-- Profile Manager for storing and switching between connected device IPs.
-- Windows Startup integration (Auto-Start on boot) for both Sender and Receiver.
+## Features
 
----
+- **Single binary (`km_peer.exe`)** running on both PC and Laptop simultaneously (sender + receiver in one process).
+- **Bidirectional Control (`ALT + 1`)**: Press `ALT + 1` on either machine to control the other. Press `ALT + 1` on the controlled machine to revoke control immediately.
+- **Anti-Loop Protection**: Tags injected input (`KM_INJECT_EXTRA_INFO`) and ignores injected/synthetic hook & Raw Input events.
+- **System Tray Status Indicator** with live UDP heartbeat & RTT measurement:
+  - **Gray**: Peer offline / waiting for Tailscale.
+  - **Green**: Peer online and ready (tooltip shows real-time RTT in ms).
+  - **Orange**: Currently controlling the peer.
+  - **Blue**: Currently being controlled by the peer.
+- **Bidirectional Clipboard Sync**: Automatically syncs text and images (up to 1 GB) on switch over TCP `7778`.
+- **Wake-on-LAN (WoL) & Fast Resume**: Pressing `ALT + 1` while the peer is asleep sends a WoL Magic Packet (`PEER_MAC` in `peer.cfg`), pings faster (`500ms`), and automatically switches control once the peer wakes up (within 25s). Also available via **Wake <peer> (WoL)** in the System Tray menu. On resume from sleep, `km_peer` immediately sends a burst of heartbeat pings so the link turns green faster.
+- **Zero-Touch Auto-Start + UIAccess**: Signed installer places `km_peer.exe` in `C:\Program Files\KMPeer\`, configures Windows Firewall (`UDP 7777`, `TCP 7778`), and registers Windows Startup.
 
-## Technical Specifications & Architecture
+## Example Topology (Tailscale / LAN)
 
-| Component | Specification / Behavior |
-|---|---|
-| Input Transport | UDP Port `7777` (direct packets, zero-buffering) |
-| Clipboard Sync | TCP Port `7778` (short-lived on toggle boundary, text & image support up to 1GB) |
-| Mouse Capture | Raw Input API (source) + Absolute coordinates injection (receiver) |
-| Keyboard Capture | Low-level Keyboard Hook (`WH_KEYBOARD_LL`) |
-| UAC Handling | UIAccess enabled (`uiAccess="true"` in manifest) |
-| Idle Resource Usage | ~0% CPU, < 1 MB RAM, no active polling or background capture threads |
-| Default Toggle Hotkey | `ALT + 1` |
+| Device | Role | Tailscale IP | Peer IP | LAN MAC (WoL, optional) |
+|---|---|---|---|---|
+| `PC-A` | `pc` | `100.x.x.1` | `100.x.x.2` | `AA:BB:CC:DD:EE:01` |
+| `LAPTOP-B` | `laptop` | `100.x.x.2` | `100.x.x.1` | `AA:BB:CC:DD:EE:02` |
 
+## Quick Install (Both PC & Laptop)
+
+Right-click **`cai_dat_peer.bat`** -> **Run as Administrator** (it will prompt for the peer IP and optional MAC), or run from an elevated PowerShell:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\setup_peer.ps1 -PeerIP 100.x.x.2 -PeerMac AA:BB:CC:DD:EE:02 -PeerName LAPTOP-B -NoPause
 ```
-[ Primary PC (Sender) ]                  [ Target PC / Laptop (Receiver) ]
-    │                                                    │
-    ├── Raw Input & Keyboard Capture                     │
-    ├── [UDP : 7777] Input Stream  ────────────────────> ├── Input Injection (SendInput)
-    └── [TCP : 7778] Clipboard Data <──────────────────> └── Clipboard Sync On Toggle
-```
 
----
+The installer automatically:
+1. Reuses any existing `peer.cfg` values (or prompts / uses `-PeerIP` and `-PeerMac`).
+2. Stops legacy `sender.exe` / `receiver.exe` processes and removes old Startup shortcuts.
+3. Creates/reuses a local Code Signing certificate and signs `C:\Program Files\KMPeer\km_peer.exe` (enables `uiAccess="true"` to control Admin/UAC windows).
+4. Writes `C:\Program Files\KMPeer\peer.cfg` with the peer Tailscale IP.
+5. Adds Windows Firewall rules for `UDP 7777` and `TCP 7778`.
+6. Registers `KM Peer.lnk` in Startup and launches `km_peer.exe` immediately.
 
-## Quick Setup Guide / Hướng Dẫn Cài Đặt
+## Build from Source
 
-### 1. On Target Machine / Laptop (Receiver - Máy Nhận)
-
-The receiver application runs windowless in the background and requires UIAccess to interact with elevated UAC dialogs.
-
-1. Copy `receiver.exe`, `setup_receiver.ps1`, and `cai_dat_receiver.bat` to the target laptop.
-2. Right-click **`cai_dat_receiver.bat`** and select **Run as Administrator**.
-3. The script automatically:
-   - Generates a local self-signed Code Signing Certificate using native PowerShell (`New-SelfSignedCertificate`).
-   - Trusts the certificate into `LocalMachine\Root` and `LocalMachine\TrustedPublisher`.
-   - Digitally signs `receiver.exe` using `Set-AuthenticodeSignature` (bypassing the need for Windows SDK / `signtool.exe` and eliminating the `A referral was returned from the server` error).
-   - Deploys `receiver.exe` into `C:\Program Files\KMReceiver\`.
-   - Registers a startup shortcut in `shell:startup` for automatic execution on boot.
-
----
-
-### 2. On Main PC (Sender - Máy Điều Khiển)
-
-1. Find the target laptop's local IPv4 address (run `ipconfig` on the laptop, e.g. `192.168.1.50`).
-2. Run **`start_sender.bat`** for the interactive profile manager:
-   - **Press `[Enter]`**: Instantly connect to the default saved IP.
-   - **Select `[1-N]`**: Quick connect to any saved IP profile.
-   - **Press `[N]`**: Add a new device IP and save it to profile list.
-   - **Press `[A]`**: Toggle **Auto-Start on Windows boot** for Sender.
-   - **Press `[H]`**: Change the global toggle hotkey.
-3. Dedicated 1-click Auto-Start scripts:
-   - **`bat_sender_autostart.bat`**: Enable silent auto-start on Windows login.
-   - **`tat_sender_autostart.bat`**: Disable auto-start on Windows login.
-4. Or run directly via terminal / command line:
-   ```cmd
-   sender.exe 192.168.1.50
-   sender.exe 192.168.1.50 --hotkey=ALT+2
-   sender.exe 192.168.1.50 --hotkey=CTRL+SHIFT+K
-   ```
-   Or define `sender.cfg` / `sender_profiles.json` in the directory:
-   ```ini
-   HOTKEY=ALT+1
-   DEFAULT_IP=192.168.1.50
-   ```
-
----
-
-## Usage & Controls
-
-- **`ALT + 1`** (Default): Toggle mouse and keyboard control between PC and Laptop.
-- **Clipboard**: Automatically synchronized across toggle boundaries:
-  - Entering target PC: Sender clipboard pushed to receiver.
-  - Returning to primary PC: Receiver clipboard fetched back to sender.
-
----
-
-## Firewall Requirements
-
-Ensure Windows Firewall permits traffic on both devices:
-- **UDP Port `7777`**: Inbound/Outbound for input packet streaming.
-- **TCP Port `7778`**: Inbound on receiver for clipboard synchronization.
-
----
-
-## Building from Source
-
-Requires MinGW-w64 with `gcc` and `windres` added to PATH:
+Requires MinGW-w64 (`C:\msys64\mingw64\bin\g++.exe` and `windres.exe`):
 
 ```cmd
 build.bat
 ```
 
-Generated binaries:
-- `sender.exe`: Controller binary for primary PC.
-- `receiver.exe`: Client binary for target PC.
-
----
-
 ## License
 
-This project is licensed under the [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0/).
-For personal and educational use.
+Licensed under the [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0/).
